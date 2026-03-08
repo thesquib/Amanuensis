@@ -332,7 +332,9 @@ fn scan_ruuk_trainers() {
 
     let total: i64 = trainers.iter().map(|t| t.ranks).sum();
     assert_eq!(total, 404);
-    assert_eq!(ruuk.coin_level, 405);
+    // coin_level = highest creature_value where (killed_count + assisted_kill_count) >= 5.
+    // Ghastly Presence (value 650) has 6 assist kills, qualifying it for coin level 650.
+    assert_eq!(ruuk.coin_level, 650);
 }
 
 #[test]
@@ -368,10 +370,30 @@ fn scan_ruuk_lastys() {
     let ruuk = db.get_character("Ruuk").unwrap().expect("Ruuk should exist");
     let lastys = db.get_lastys(ruuk.id.unwrap()).unwrap();
 
-    // 29 lastys, all Movements type
+    // 38 lastys, all Movements type (29 from direct study + 9 from Ranger reflect parsing)
     // Some may be finished (if "You learn to fight X more effectively" messages exist)
-    assert_eq!(lastys.len(), 29);
+    assert_eq!(lastys.len(), 38);
     assert!(lastys.iter().all(|l| l.lasty_type == "Movements"));
+}
+
+#[test]
+#[ignore]
+fn scan_ruuk_checkpoints() {
+    if skip_if_missing(&text_logs_path()) {
+        return;
+    }
+
+    let (db, _tmp) = scan_logs_to_temp();
+    let ruuk = db.get_character("Ruuk").unwrap().expect("Ruuk should exist");
+    let char_id = ruuk.id.unwrap();
+
+    // Verify that bow-sequence checkpoints are recorded for Regia and Swengus from 2017 logs.
+    // These come from the 3-line: Trainer says "Hail, Ruuk." → Trainer bows → Trainer says rank message.
+    let all_cp = db.get_all_trainer_checkpoints(char_id).unwrap();
+    let has_regia = all_cp.iter().any(|cp| cp.trainer_name == "Regia");
+    let has_swengus = all_cp.iter().any(|cp| cp.trainer_name == "Swengus");
+    assert!(has_regia, "Regia should have at least one bow-sequence checkpoint (got: {:?})", all_cp.iter().map(|c| &c.trainer_name).collect::<Vec<_>>());
+    assert!(has_swengus, "Swengus should have at least one bow-sequence checkpoint");
 }
 
 #[test]
