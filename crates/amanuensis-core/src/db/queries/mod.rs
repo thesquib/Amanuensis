@@ -140,6 +140,15 @@ impl Database {
         Ok(db)
     }
 
+    /// A second, read-only connection to an existing database, for slow read-only work (the
+    /// Update Logs count stats every log file) that must not hold the GUI's main connection.
+    /// No schema changes; waits up to 5 s if a scan is committing.
+    pub fn open_read_only(path: &str) -> Result<Self> {
+        let conn = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        conn.busy_timeout(std::time::Duration::from_secs(5))?;
+        Ok(Self { conn })
+    }
+
     /// Open an in-memory database (for testing).
     pub fn open_in_memory() -> Result<Self> {
         let conn = Connection::open_in_memory()?;
@@ -195,6 +204,24 @@ impl Database {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn read_only_connection_reads_during_a_scan_and_cannot_write() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("a.db");
+        let p = p.to_str().unwrap();
+        let main = Database::open(p).unwrap();
+        main.get_or_create_character("Ruuk").unwrap();
+        main.set_scan_pragmas().unwrap();
+        main.begin_transaction().unwrap();
+        main.get_or_create_character("Mid Scan").unwrap();
+        let ro = Database::open_read_only(p).unwrap();
+        let n: i64 = ro.conn().query_row("SELECT COUNT(*) FROM characters", [], |r| r.get(0)).unwrap();
+        assert_eq!(n, 1, "sees committed data only, without waiting");
+        assert!(ro.get_or_create_character("X").is_err());
+        main.commit_transaction().unwrap();
+        assert!(Database::open_read_only(dir.path().join("missing.db").to_str().unwrap()).is_err());
+    }
 
     #[test]
     fn test_get_or_create_character() {

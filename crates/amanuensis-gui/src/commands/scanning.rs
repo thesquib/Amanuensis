@@ -96,11 +96,21 @@ pub async fn get_pending_log_count(
         .into_iter()
         .map(|s| (PathBuf::from(s.path), s.recursive))
         .collect();
-    state.with_db(|db| {
-        amanuensis_core::parser::pending_files(db, &folders)
+    // Counting stats every log file, slow on cloud folders (ProtonDrive). Doing it on the main
+    // connection held the database lock, so every other command, and the window, waited on it.
+    if state.db.lock().map_err(|e| format!("Lock poisoned: {e}"))?.is_none() {
+        return Err("No database open".into());
+    }
+    let path = state.db_path.lock().map_err(|e| format!("Lock poisoned: {e}"))?.clone()
+        .ok_or("No database open")?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let db = amanuensis_core::Database::open_read_only(&path).map_err(|e| e.to_string())?;
+        amanuensis_core::parser::pending_files(&db, &folders)
             .map(|v| v.len())
             .map_err(|e| e.to_string())
     })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /// Incrementally process new/grown logs across all configured sources WITHOUT resetting.

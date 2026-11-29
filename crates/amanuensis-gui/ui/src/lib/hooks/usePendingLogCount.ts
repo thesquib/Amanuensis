@@ -24,12 +24,18 @@ export function usePendingLogCount() {
       return;
     }
     let cancelled = false;
+    let running = false; // a slow count (cloud folder) must not pile up on every focus
     const refresh = () => {
+      if (running) return;
+      running = true;
       getPendingLogCount(sources)
         .then((n) => {
           if (!cancelled) setPendingLogCount(n);
         })
-        .catch((e) => console.error("pending count failed:", e));
+        .catch((e) => console.error("pending count failed:", e))
+        .finally(() => {
+          running = false;
+        });
     };
     refresh();
     window.addEventListener("focus", refresh);

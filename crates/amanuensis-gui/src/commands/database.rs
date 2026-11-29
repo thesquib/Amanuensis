@@ -9,7 +9,7 @@ use crate::state::AppState;
 /// Open (or create) a database at the given path.
 /// Re-finalizes characters so profession detection uses the latest algorithm.
 #[tauri::command]
-pub fn open_database(path: String, app: tauri::AppHandle, state: State<'_, AppState>) -> Result<(), String> {
+pub async fn open_database(path: String, app: tauri::AppHandle, state: State<'_, AppState>) -> Result<(), String> {
     let db = Database::open(&path).map_err(|e| e.to_string())?;
     // Re-run profession detection so existing DBs pick up algorithm fixes
     let parser = LogParser::new(db).map_err(|e| e.to_string())?;
