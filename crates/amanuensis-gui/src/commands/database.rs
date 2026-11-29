@@ -10,13 +10,17 @@ use crate::state::AppState;
 /// Re-finalizes characters so profession detection uses the latest algorithm.
 #[tauri::command]
 pub async fn open_database(path: String, app: tauri::AppHandle, state: State<'_, AppState>) -> Result<(), String> {
+    // Async (off the main thread), so opens could overlap (React StrictMode runs the startup
+    // effect twice): holding the path lock throughout runs them one at a time and keeps the
+    // database and its path from different opens.
+    let mut path_guard = state.db_path.lock().map_err(|e| format!("Lock poisoned: {e}"))?;
     let db = Database::open(&path).map_err(|e| e.to_string())?;
     // Re-run profession detection so existing DBs pick up algorithm fixes
     let parser = LogParser::new(db).map_err(|e| e.to_string())?;
     parser.finalize_characters().map_err(|e| e.to_string())?;
     super::rank::backup_all(&app, parser.db());
     *state.db.lock().map_err(|e| format!("Lock poisoned: {e}"))? = Some(parser.into_db());
-    *state.db_path.lock().map_err(|e| format!("Lock poisoned: {e}"))? = Some(path);
+    *path_guard = Some(path);
     Ok(())
 }
 
@@ -122,9 +126,10 @@ pub fn import_scribius_db(
     .map_err(|e| e.to_string())?;
 
     // Open the newly created database in app state
+    let mut path_guard = state.db_path.lock().map_err(|e| format!("Lock poisoned: {e}"))?;
     let db = Database::open(&output_path).map_err(|e| e.to_string())?;
     *state.db.lock().map_err(|e| format!("Lock poisoned: {e}"))? = Some(db);
-    *state.db_path.lock().map_err(|e| format!("Lock poisoned: {e}"))? = Some(output_path);
+    *path_guard = Some(output_path);
 
     Ok(result)
 }

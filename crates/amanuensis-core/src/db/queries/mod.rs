@@ -142,10 +142,9 @@ impl Database {
 
     /// A second, read-only connection to an existing database, for slow read-only work (the
     /// Update Logs count stats every log file) that must not hold the GUI's main connection.
-    /// No schema changes; waits up to 5 s if a scan is committing.
+    /// No schema changes. Like every rusqlite connection, it waits up to 5 s for a lock.
     pub fn open_read_only(path: &str) -> Result<Self> {
         let conn = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
-        conn.busy_timeout(std::time::Duration::from_secs(5))?;
         Ok(Self { conn })
     }
 
@@ -220,6 +219,20 @@ mod tests {
         assert_eq!(n, 1, "sees committed data only, without waiting");
         assert!(ro.get_or_create_character("X").is_err());
         main.commit_transaction().unwrap();
+        // A database still in rollback-journal mode (never scanned): a write on the main
+        // connection waits out a reader's lock (rusqlite's default 5 s busy timeout) instead
+        // of failing with "database is locked".
+        let p2 = dir.path().join("b.db");
+        let p2 = p2.to_str().unwrap().to_string();
+        let main2 = Database::open(&p2).unwrap();
+        let reader = Database::open_read_only(&p2).unwrap();
+        reader.conn().execute_batch("BEGIN; SELECT COUNT(*) FROM characters;").unwrap();
+        let release = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            reader.conn().execute_batch("COMMIT").unwrap();
+        });
+        main2.get_or_create_character("Waits").unwrap();
+        release.join().unwrap();
         assert!(Database::open_read_only(dir.path().join("missing.db").to_str().unwrap()).is_err());
     }
 
