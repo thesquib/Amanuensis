@@ -25,12 +25,19 @@ export function usePendingLogCount() {
     }
     let cancelled = false;
     let running = false; // a slow count (cloud folder) must not pile up on every focus
+    // The count runs on its own connection, so a scan can start and finish while it runs; its
+    // result is then from before the scan and must not replace the count the scan sets.
+    let scanSeen = false;
+    const unsubscribe = useStore.subscribe((s, prev) => {
+      if (s.isScanning && !prev.isScanning) scanSeen = true;
+    });
     const refresh = () => {
       if (running) return;
       running = true;
+      scanSeen = useStore.getState().isScanning;
       getPendingLogCount(sources)
         .then((n) => {
-          if (!cancelled) setPendingLogCount(n);
+          if (!cancelled && !scanSeen && !useStore.getState().isScanning) setPendingLogCount(n);
         })
         .catch((e) => console.error("pending count failed:", e))
         .finally(() => {
@@ -41,6 +48,7 @@ export function usePendingLogCount() {
     window.addEventListener("focus", refresh);
     return () => {
       cancelled = true;
+      unsubscribe();
       window.removeEventListener("focus", refresh);
     };
   }, [dbPath, sources, setPendingLogCount]);
