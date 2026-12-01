@@ -9,8 +9,7 @@ ledgers, teacher offers) rather than on any trainer name list.
 
 This script is the read-only evidence harness used to design that feature. It sweeps the
 `log_lines` FTS table of an existing database and reports which checkpoint speakers the
-signals flag. It exists so the numbers quoted in
-the feature's design notes stay
+signals flag. It exists so the numbers behind the feature's design stay
 reproducible, and so the Rust implementation in
 `crates/amanuensis-core/src/parser/player_signals.rs` can be cross-checked against an
 independent implementation of the same patterns.
