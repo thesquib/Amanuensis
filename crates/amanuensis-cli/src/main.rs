@@ -203,6 +203,34 @@ enum Commands {
         /// Input file
         file: String,
     },
+    /// Move a rank override from one trainer name to another, e.g. one saved under a trainer's
+    /// old name (the GUI's "Move to…" in Rank Modifiers). Refuses to overwrite an existing override
+    MoveOverride {
+        /// Character name
+        name: String,
+        /// Trainer name the override is saved under now
+        from: String,
+        /// Trainer name to move it to
+        to: String,
+        /// Rank override backup file to keep in step (default: the GUI's)
+        #[arg(long)]
+        backup: Option<String>,
+    },
+    /// List a character's backed-up rank overrides that aren't in this database, and restore or
+    /// discard them (the GUI's "saved rank modifiers aren't in this database" banner)
+    MissingOverrides {
+        /// Character name
+        name: String,
+        /// Put them back on the character
+        #[arg(long, conflicts_with = "discard")]
+        restore: bool,
+        /// Remove them from the backup
+        #[arg(long)]
+        discard: bool,
+        /// Rank override backup file (default: the GUI's)
+        #[arg(long)]
+        backup: Option<String>,
+    },
     /// Reset derived log data (kills, trainers, coins, ...) while PRESERVING rank overrides and
     /// trainer notes. Unlike `reset`, this keeps the database file and your manual configuration
     /// — the same override-preserving reset the GUI performs.
@@ -489,6 +517,12 @@ fn run(cli: Cli) -> amanuensis_core::Result<()> {
         }
         Commands::ExportOverrides { file } => cmd_export_overrides(&db_path, &file),
         Commands::ImportOverrides { file } => cmd_import_overrides(&db_path, &file),
+        Commands::MoveOverride { name, from, to, backup } => {
+            cmd_move_override(&db_path, &name, &from, &to, backup.as_deref())
+        }
+        Commands::MissingOverrides { name, restore, discard, backup } => {
+            cmd_missing_overrides(&db_path, &name, restore, discard, backup.as_deref())
+        }
         Commands::ResetLogs { yes } => cmd_reset_logs(&db_path, yes),
         Commands::SetRanks { name, trainer, ranks } => {
             cmd_set_ranks(&db_path, &name, &trainer, ranks)
@@ -1395,6 +1429,68 @@ fn cmd_import_overrides(db_path: &str, file: &str) -> amanuensis_core::Result<()
     }
     if r.needs_rescan {
         println!("Some trainers use an override mode: run `amanuensis rescan` to recount their log ranks.");
+    }
+    Ok(())
+}
+
+/// The rank override backup: `--backup`, else the GUI's, kept beside its database.
+fn overrides_backup_path(backup: Option<&str>) -> amanuensis_core::Result<PathBuf> {
+    match backup {
+        Some(b) => Ok(PathBuf::from(b)),
+        None => gui_db_path()
+            .map(|p| p.with_file_name("rank-overrides-backup.json"))
+            .ok_or_else(|| amanuensis_core::AmanuensisError::Data(
+                "Could not determine the GUI's backup path on this platform; pass --backup".to_string(),
+            )),
+    }
+}
+
+fn cmd_move_override(db_path: &str, name: &str, from: &str, to: &str, backup: Option<&str>) -> amanuensis_core::Result<()> {
+    let db = Database::open(db_path)?;
+    let char_id = resolve_character(&db, name)?.id.unwrap();
+    db.move_rank_override(char_id, from, to)?;
+    println!("Moved {}'s rank override from {} to {}.", name, from, to);
+    // Keep the backup in step, or it would offer the old name back as missing.
+    // Only an existing backup: a CLI-only user shouldn't get a GUI file created.
+    let backup = overrides_backup_path(backup)?;
+    if backup.exists() {
+        let ids = db.char_ids_for_merged(char_id)?;
+        db.sync_rank_override_backup(&backup, &ids, &[from, to])?;
+    }
+    Ok(())
+}
+
+fn cmd_missing_overrides(
+    db_path: &str,
+    name: &str,
+    restore: bool,
+    discard: bool,
+    backup: Option<&str>,
+) -> amanuensis_core::Result<()> {
+    let db = Database::open(db_path)?;
+    let char_id = resolve_character(&db, name)?.id.unwrap();
+    let backup = overrides_backup_path(backup)?;
+    let missing = db.missing_rank_overrides(&backup, char_id)?;
+    if missing.is_empty() {
+        println!("No saved rank overrides are missing for {}.", name);
+        return Ok(());
+    }
+    if restore {
+        let r = db.restore_missing_rank_overrides(&backup, char_id)?;
+        println!("Restored {} rank override(s) for {}.", r.applied, name);
+        if r.needs_rescan {
+            println!("Some trainers use an override mode: run `amanuensis rescan` to recount their log ranks.");
+        }
+    } else if discard {
+        db.discard_missing_rank_overrides(&backup, char_id)?;
+        println!("Discarded {} saved rank override(s) for {}.", missing.len(), name);
+    } else {
+        println!("{} saved rank override(s) for {} aren't in this database:", missing.len(), name);
+        for o in &missing {
+            let date = o.override_date.as_deref().map(|d| format!(" from {d}")).unwrap_or_default();
+            println!("  {}: {} ranks ({}{})", o.trainer, o.modified_ranks, o.rank_mode, date);
+        }
+        println!("Run again with --restore to put them back, or --discard to forget them.");
     }
     Ok(())
 }
@@ -2486,6 +2582,22 @@ mod tests {
             Commands::SetTrainerNote { note, .. } => assert!(note.is_none()),
             _ => panic!("expected SetTrainerNote"),
         }
+    }
+
+    #[test]
+    fn parses_move_and_missing_overrides() {
+        match Cli::try_parse_from(["amanuensis", "move-override", "Fen", "Fellblade", "Champion Blade"]).unwrap().command {
+            Commands::MoveOverride { name, from, to, backup } => {
+                assert_eq!((name.as_str(), from.as_str(), to.as_str()), ("Fen", "Fellblade", "Champion Blade"));
+                assert!(backup.is_none());
+            }
+            _ => panic!("expected MoveOverride"),
+        }
+        match Cli::try_parse_from(["amanuensis", "missing-overrides", "Fen", "--restore"]).unwrap().command {
+            Commands::MissingOverrides { restore, discard, .. } => assert!(restore && !discard),
+            _ => panic!("expected MissingOverrides"),
+        }
+        assert!(Cli::try_parse_from(["amanuensis", "missing-overrides", "Fen", "--restore", "--discard"]).is_err());
     }
 
     #[test]
