@@ -80,8 +80,9 @@ pub fn move_rank_override(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
 ) -> Result<(), String> {
+    let backup = overrides_backup_path(&app)?;
     state.with_db(|db| {
-        db.move_rank_override(char_id, &from, &to).map_err(|e| e.to_string())?;
+        db.move_rank_override_checked(&backup, char_id, &from, &to).map_err(|e| e.to_string())?;
         let ids = db.char_ids_for_merged(char_id).map_err(|e| e.to_string())?;
         sync_backup(&app, db, &ids, &[&from, &to]);
         Ok(())

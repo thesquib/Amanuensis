@@ -1448,14 +1448,21 @@ fn overrides_backup_path(backup: Option<&str>) -> amanuensis_core::Result<PathBu
 fn cmd_move_override(db_path: &str, name: &str, from: &str, to: &str, backup: Option<&str>) -> amanuensis_core::Result<()> {
     let db = Database::open(db_path)?;
     let char_id = resolve_character(&db, name)?.id.unwrap();
-    db.move_rank_override(char_id, from, to)?;
-    println!("Moved {}'s rank override from {} to {}.", name, from, to);
-    // Keep the backup in step, or it would offer the old name back as missing.
-    // Only an existing backup: a CLI-only user shouldn't get a GUI file created.
+    // Keep an existing backup in step, or it would offer the old name back as missing.
+    // Only an existing one: a CLI-only user shouldn't get a GUI file created.
     let backup = overrides_backup_path(backup)?;
-    if backup.exists() {
-        let ids = db.char_ids_for_merged(char_id)?;
-        db.sync_rank_override_backup(&backup, &ids, &[from, to])?;
+    if !backup.exists() {
+        db.move_rank_override(char_id, from, to)?;
+        println!("Moved {}'s rank override from {} to {}.", name, from, to);
+        return Ok(());
+    }
+    db.move_rank_override_checked(&backup, char_id, from, to)?;
+    println!("Moved {}'s rank override from {} to {}.", name, from, to);
+    // The move is done; a failed backup write is only worth a warning, as in the GUI.
+    let synced = db.char_ids_for_merged(char_id)
+        .and_then(|ids| db.sync_rank_override_backup(&backup, &ids, &[from, to]));
+    if let Err(e) = synced {
+        eprintln!("Warning: could not update the rank override backup {}: {}", backup.display(), e);
     }
     Ok(())
 }

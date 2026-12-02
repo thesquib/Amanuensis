@@ -177,6 +177,19 @@ impl Database {
         }
     }
 
+    /// `move_rank_override`, also refusing while the backup holds a saved override for `to`
+    /// that isn't in the database: the caller's backup sync (for `from` and `to`) would
+    /// replace it with the moved one, losing the only copy.
+    pub fn move_rank_override_checked(&self, backup: &Path, char_id: i64, from: &str, to: &str) -> Result<()> {
+        if let Some(o) = self.missing_rank_overrides(backup, char_id)?.into_iter().find(|o| o.trainer == to) {
+            return Err(AmanuensisError::Data(format!(
+                "{} has a saved rank override on {} that isn't in this database; restore or discard it first",
+                o.character, to
+            )));
+        }
+        self.move_rank_override(char_id, from, to)
+    }
+
     /// Add every override in this database to the backup, replacing older values for
     /// the same character/trainer. Never removes anything, so opening a database that
     /// lost its overrides doesn't erase them from the backup.
@@ -372,5 +385,28 @@ mod tests {
 
         db.set_rank_override(ids[0], "Fellblade", "modifier", 1, None).unwrap();
         assert!(db.move_rank_override(ids[0], "Fellblade", "Champion Blade").is_err());
+    }
+
+    #[test]
+    fn move_keeps_a_missing_backed_up_target() {
+        let (db, ids) = db_with(&["Ruuk"]);
+        let dir = tempfile::tempdir().unwrap();
+        let backup = dir.path().join("b.json");
+        db.set_rank_override(ids[0], "Champion Blade", "modifier", 7, None).unwrap();
+        db.backup_all_rank_overrides(&backup).unwrap();
+        db.clear_rank_overrides(Some(ids[0])).unwrap();
+        db.set_rank_override(ids[0], "Fellblade", "modifier", 5, None).unwrap();
+
+        // The backed-up 7 is the only copy: the move must not replace it.
+        assert!(db.move_rank_override_checked(&backup, ids[0], "Fellblade", "Champion Blade").is_err());
+        assert_eq!(db.missing_rank_overrides(&backup, ids[0]).unwrap()[0].modified_ranks, 7);
+        assert_eq!(db.rank_overrides(Some(ids[0])).unwrap()[0].trainer, "Fellblade");
+
+        db.discard_missing_rank_overrides(&backup, ids[0]).unwrap();
+        db.move_rank_override_checked(&backup, ids[0], "Fellblade", "Champion Blade").unwrap();
+        db.sync_rank_override_backup(&backup, &ids, &["Fellblade", "Champion Blade"]).unwrap();
+        let saved = read_overrides_file(&backup).unwrap();
+        assert_eq!(saved.len(), 1);
+        assert_eq!((saved[0].trainer.as_str(), saved[0].modified_ranks), ("Champion Blade", 5));
     }
 }
