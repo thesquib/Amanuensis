@@ -206,17 +206,13 @@ mod tests {
     }
 
     #[test]
-    fn delete_all_clears_new_tables_and_ack() {
+    fn delete_all_clears_new_tables() {
         let db = Database::open_in_memory().unwrap();
         let id = db.get_or_create_character("Ruuk").unwrap();
         db.insert_trainer_signup("a.txt", 3, id, "2026-01-01 00:00:00", None).unwrap();
         db.insert_shared_rank_observation("a.txt", 4, id, "2026-01-01 00:00:01", "Histia").unwrap();
-        db.conn.execute("INSERT INTO db_meta (key, value) VALUES ('trainer_revision_ack', '1')", []).unwrap();
         db.delete_all_data().unwrap();
         assert_eq!(count(&db, "trainer_signups"), 0);
         assert_eq!(count(&db, "shared_rank_observations"), 0);
-        let acks: i64 = db.conn.query_row(
-            "SELECT COUNT(*) FROM db_meta WHERE key = 'trainer_revision_ack'", [], |r| r.get(0)).unwrap();
-        assert_eq!(acks, 0);
     }
 }

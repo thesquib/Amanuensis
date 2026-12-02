@@ -30,9 +30,6 @@ pub struct TrainerDb {
     alternates: HashMap<String, Vec<String>>,
 }
 
-/// Bump when trainer data or attribution changes.
-pub const TRAINER_REVISION: u32 = 1;
-
 impl TrainerDb {
     /// Load from JSON bytes. The JSON has ¥-prefixed keys mapping to {"trainer": "Name", "profession": "...", ...}.
     /// We strip the ¥ prefix from keys for easier matching.
@@ -206,7 +203,6 @@ impl TrainerDb {
 mod tests {
     use super::*;
 
-    // Changing trainer data or attribution? Bump TRAINER_REVISION.
     #[test]
     fn community_confirmed_trainer_facts() {
         let db = TrainerDb::bundled().unwrap();

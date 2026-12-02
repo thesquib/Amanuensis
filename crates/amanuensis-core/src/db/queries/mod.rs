@@ -20,8 +20,6 @@ mod process_log;
 mod rank_override;
 mod scan_scope;
 mod shared_rank;
-mod trainer_revision;
-pub use trainer_revision::{ReviewItem, TrainerDataStatus, TRAINER_DATA_DISMISS_HINT};
 
 pub use blackjack::BlackjackSummary;
 pub use depart::DepartSummary;
@@ -136,7 +134,6 @@ impl Database {
         // no-op after the first open. Errors are swallowed deliberately: a failed backfill
         // must never stop the database opening, and the next scan repopulates the table.
         let _ = db.backfill_known_players();
-        let _ = db.mark_trainer_revision_if_unscanned();
         Ok(db)
     }
 

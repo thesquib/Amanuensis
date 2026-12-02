@@ -107,7 +107,6 @@ impl Database {
     }
 
     fn reset_log_data_inner(&self) -> Result<()> {
-        let was_stale = self.trainer_data_status()?.stale;
         self.conn.execute_batch(
             "DELETE FROM trainer_signups;
              DELETE FROM shared_rank_observations;
@@ -141,8 +140,6 @@ impl Database {
                ranks=0, shared_ranks=0, apply_learning_ranks=0, apply_learning_unknown_count=0,
                date_of_last_rank=NULL;",
         )?;
-        if was_stale { self.set_db_meta("trainer_review_pending", "1")?; }
-        self.set_trainer_revision_current()?;
         Ok(())
     }
 
@@ -164,11 +161,10 @@ impl Database {
              DELETE FROM shared_rank_observations;
              DELETE FROM scan_kills;
              DELETE FROM scan_trainers;
-             DELETE FROM db_meta WHERE key IN ('last_scan_token', 'trainer_revision_ack', 'trainer_review_pending');
+             DELETE FROM db_meta WHERE key = 'last_scan_token';
              DELETE FROM trainers;
              DELETE FROM characters;",
         )?;
-        self.set_trainer_revision_current()?;
         Ok(())
     }
 
