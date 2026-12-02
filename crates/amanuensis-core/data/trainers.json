@@ -140,7 +140,7 @@
     "trainer": "Master Bodrus",
     "effective_rank_multiplier": 0.9004,
     "alternates": [
-      {"trainer": "Hardia", "profession": "Healer"}
+      {"trainer": "Hardia", "profession": "Healer", "effective_rank_multiplier": 0.9004}
     ]
   },
   "¥Your spirit improves.": {

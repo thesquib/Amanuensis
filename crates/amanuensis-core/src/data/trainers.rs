@@ -430,6 +430,12 @@ mod tests {
         assert!((histia.multiplier - 1.0).abs() < f64::EPSILON);
         assert!(!histia.is_combo);
         assert!(histia.combo_components.is_empty());
+
+        // Shared-message pairs count alike until there's evidence otherwise.
+        let mult = |n: &str| meta.iter().find(|m| m.name == n).unwrap().multiplier;
+        assert_eq!(mult("Higgrus"), mult("Histia"));
+        assert_eq!(mult("Hardia"), mult("Master Bodrus"));
+        assert!((mult("Hardia") - 0.9004).abs() < 0.0001);
     }
 
     #[test]
